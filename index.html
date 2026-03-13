@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VocabDaily</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0; padding: 0;
+      background: #f0e8d5;
+      font-family: 'Courier New', Courier, monospace;
+      color: #2c1e0a;
+    }
+
+    /* ── Ink variation classes ─────────────────────────────── */
+    .ink-1 { color: #1a1209; }
+    .ink-2 { color: #2c1e0a; }
+    .ink-3 { color: #4a3520; }
+    .ink-4 { color: #6b5540; }
+    .ink-5 { color: #8b7355; }
+    .ink-6 { color: #b8a488; }
+
+    /* ── Horizontal rules ──────────────────────────────────── */
+    .rule       { border: none; border-top: 1px solid #8b7355; margin: 0; }
+    .rule-heavy { border: none; border-top: 2px solid #2c1e0a; margin: 0; }
+
+    /* ── Dotted leader rows ────────────────────────────────── */
+    .dotted-row {
+      display: flex;
+      align-items: flex-end;
+    }
+    .dot-leader {
+      flex: 1;
+      border-bottom: 1px dotted #8b7355;
+      margin: 0 6px 3px 6px;
+      min-width: 12px;
+    }
+
+    /* ── Blinking typewriter cursor ────────────────────────── */
+    @keyframes blink { 50% { opacity: 0; } }
+    .blink-cursor::after {
+      content: '\25ae';
+      display: inline-block;
+      animation: blink 1s step-end infinite;
+      margin-left: 2px;
+    }
+
+    /* ── Button styles ─────────────────────────────────────── */
+    .btn-ink {
+      display: inline-block;
+      background: #2c1e0a;
+      color: #f0e8d5;
+      border: 2px solid #2c1e0a;
+      font-family: 'Courier New', Courier, monospace;
+      font-weight: bold;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+      text-align: center;
+    }
+    .btn-ink:hover:not(:disabled) {
+      background: #f0e8d5;
+      color: #2c1e0a;
+    }
+    .btn-ink:disabled {
+      background: #dfd3b8;
+      color: #8b7355;
+      border-color: #8b7355;
+      cursor: not-allowed;
+    }
+    .btn-outline {
+      display: inline-block;
+      background: #f0e8d5;
+      color: #2c1e0a;
+      border: 2px solid #2c1e0a;
+      font-family: 'Courier New', Courier, monospace;
+      font-weight: bold;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+      text-align: center;
+    }
+    .btn-outline:hover {
+      background: #2c1e0a;
+      color: #f0e8d5;
+    }
+
+    /* ── Form inputs ───────────────────────────────────────── */
+    input[type="text"],
+    input[type="email"],
+    input[type="password"] {
+      font-family: 'Courier New', Courier, monospace;
+      background: #f0e8d5;
+      color: #2c1e0a;
+    }
+    input:focus { border-color: #2c1e0a !important; outline: none; }
+
+    /* ── Utilities ─────────────────────────────────────────── */
+    .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .line-clamp-2 {
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" src="app.jsx"></script>
+</body>
+</html>
