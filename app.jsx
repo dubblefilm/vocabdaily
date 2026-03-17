@@ -31,7 +31,9 @@ function formatDate(dateStr) {
 
 const USERS_KEY   = 'vd_users';
 const SESSION_KEY = 'vd_session';
-const API_KEY_KEY = 'vd_apikey';
+
+// Update this after deploying to Railway
+const PROXY_URL = 'https://vocabdaily-production.up.railway.app';
 
 function simpleHash(str) {
   let h = 0;
@@ -51,11 +53,9 @@ function emptyUserData() {
 
 function getUsers()        { try { return JSON.parse(localStorage.getItem(USERS_KEY) || '{}'); } catch { return {}; } }
 function saveUsers(u)      { localStorage.setItem(USERS_KEY, JSON.stringify(u)); }
-function getSession()      { return localStorage.getItem(SESSION_KEY) || null; }
-function setSession(e)     { localStorage.setItem(SESSION_KEY, e); }
-function clearSession()    { localStorage.removeItem(SESSION_KEY); }
-function getStoredApiKey() { return localStorage.getItem(API_KEY_KEY) || ''; }
-function storeApiKey(k)    { localStorage.setItem(API_KEY_KEY, k); }
+function getSession()   { return localStorage.getItem(SESSION_KEY) || null; }
+function setSession(e)  { localStorage.setItem(SESSION_KEY, e); }
+function clearSession() { localStorage.removeItem(SESSION_KEY); }
 
 function loadUserData(email) {
   const users = getUsers();
@@ -67,62 +67,21 @@ function persistUserData(email, data) {
   if (users[email]) { users[email].data = data; saveUsers(users); }
 }
 
-// ─── Anthropic API ─────────────────────────────────────────────────────────
+// ─── Proxy API ─────────────────────────────────────────────────────────────
 
-async function generateWordFromAPI(apiKey, excludeWords = []) {
-  const exclusion = excludeWords.length
-    ? `Do NOT use any of these English words (already learned): ${excludeWords.slice(-20).join(', ')}.`
-    : '';
-
-  const prompt = `Generate one English-Spanish vocabulary word pair for a language learner. ${exclusion}
-
-Return ONLY valid JSON — no markdown, no code fences, no extra text. Use exactly this structure:
-{
-  "word_en": "English word",
-  "word_es": "Spanish translation",
-  "part_of_speech": "noun",
-  "definition_en": "Clear, concise English definition (1-2 sentences)",
-  "definition_es": "Definición clara en español (1-2 oraciones)",
-  "example_en": "A natural example sentence in English using the word.",
-  "example_es": "Una oración de ejemplo natural en español usando la palabra.",
-  "wrong_answers": ["plausible_spanish_word_1", "plausible_spanish_word_2", "plausible_spanish_word_3"]
-}
-
-Rules:
-- Choose a useful word at B1-B2 level (moderately challenging, not too obscure)
-- wrong_answers must be real Spanish words that sound plausible but are NOT the correct translation
-- All content must be accurate`;
-
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+async function generateWord(excludeWords = []) {
+  const res = await fetch(`${PROXY_URL}/generate`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 600,
-      messages: [{ role: 'user', content: prompt }],
-    }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ knownWords: excludeWords }),
   });
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err?.error?.message || `API error ${res.status}`);
+    throw new Error(err?.error || `Server error ${res.status}`);
   }
 
-  const data = await res.json();
-  const raw = (data.content?.[0]?.text || '').trim();
-
-  try {
-    return JSON.parse(raw);
-  } catch {
-    const m = raw.match(/\{[\s\S]*\}/);
-    if (m) return JSON.parse(m[0]);
-    throw new Error('Could not parse API response. Please try again.');
-  }
+  return res.json();
 }
 
 // ─── Shared UI Components ──────────────────────────────────────────────────
@@ -494,12 +453,10 @@ function StreakBar({ streak, wordCount }) {
 
 // ─── Today Tab ─────────────────────────────────────────────────────────────
 
-function TodayTab({ userData, setUserData, userEmail, apiKey, onApiKeySaved }) {
-  // phase: init | need-test | generating | done | error | no-key
-  const [phase,    setPhase]    = useState('init');
-  const [errMsg,   setErrMsg]   = useState('');
-  const [keyInput, setKeyInput] = useState('');
-  const [showForm, setShowForm] = useState(false);
+function TodayTab({ userData, setUserData, userEmail }) {
+  // phase: init | need-test | generating | done | error
+  const [phase,  setPhase]  = useState('init');
+  const [errMsg, setErrMsg] = useState('');
 
   const today     = todayStr();
   const yesterday = yesterdayStr();
@@ -507,7 +464,7 @@ function TodayTab({ userData, setUserData, userEmail, apiKey, onApiKeySaved }) {
   function doGenerate(data) {
     setPhase('generating');
     const known = Object.values(data.words).map(w => w.word_en);
-    generateWordFromAPI(apiKey, known)
+    generateWord(known)
       .then(word => {
         const updated = { ...data, words: { ...data.words, [today]: word } };
         setUserData(updated);
@@ -518,7 +475,6 @@ function TodayTab({ userData, setUserData, userEmail, apiKey, onApiKeySaved }) {
   }
 
   useEffect(() => {
-    if (!apiKey)               { setPhase('no-key');   return; }
     if (userData.words[today]) { setPhase('done');     return; }
 
     const hasYesterdayWord = Boolean(userData.words[yesterday]);
@@ -526,7 +482,7 @@ function TodayTab({ userData, setUserData, userEmail, apiKey, onApiKeySaved }) {
     if (hasYesterdayWord && !testedYesterday) { setPhase('need-test'); return; }
 
     doGenerate(userData);
-  }, [apiKey]); // re-run when apiKey changes (user added it in Profile)
+  }, []);
 
   function onTestComplete(passed) {
     const lastTestDate = userData.streak.lastTestDate;
@@ -551,64 +507,6 @@ function TodayTab({ userData, setUserData, userEmail, apiKey, onApiKeySaved }) {
     doGenerate(updated);
   }
 
-  if (phase === 'no-key') return (
-    <div style={{border: '2px solid #2c1e0a'}}>
-      <div className="px-4 py-1.5" style={{background: '#2c1e0a'}}>
-        <p className="text-xs font-bold tracking-widest"
-          style={{color: '#f0e8d5', textTransform: 'uppercase'}}>VocabDaily</p>
-      </div>
-      <div className="p-5">
-        <p className="text-sm font-bold ink-1 mb-1" style={{letterSpacing: '0.05em'}}>
-          Welcome.
-        </p>
-        <p className="text-xs ink-4 mb-5 leading-relaxed">
-          Each day you will receive one new vocabulary entry, retrieved from Claude.
-          A short test follows the next morning. Build your streak.
-        </p>
-        {!showForm ? (
-          <button
-            onClick={() => setShowForm(true)}
-            className="btn-ink w-full py-3 text-sm"
-            style={{letterSpacing: '0.12em'}}
-          >
-            Get Learning!
-          </button>
-        ) : (
-          <div>
-            <p className="text-xs ink-4 mb-2 leading-relaxed">
-              Enter your Anthropic API key to begin. Obtain one at console.anthropic.com.
-              It is stored only in your browser.
-            </p>
-            <input
-              type="password"
-              value={keyInput}
-              onChange={e => setKeyInput(e.target.value)}
-              placeholder="sk-ant-api03-..."
-              className="w-full px-3 py-2 text-xs mb-3"
-              style={{
-                border: '2px solid #6b5540',
-                outline: 'none',
-                fontFamily: 'Courier New, Courier, monospace',
-              }}
-              autoFocus
-            />
-            <button
-              onClick={() => {
-                const k = keyInput.trim();
-                if (!k) return;
-                storeApiKey(k);
-                onApiKeySaved(k);
-              }}
-              className="btn-ink w-full py-2 text-xs"
-              disabled={!keyInput.trim()}
-            >
-              Start
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
 
   if (phase === 'init' || phase === 'generating') return (
     <Spinner label={phase === 'generating' ? 'Retrieving entry via Claude' : 'Initializing'} />
@@ -705,16 +603,6 @@ function ReviewTab({ userData }) {
 // ─── Profile Tab ───────────────────────────────────────────────────────────
 
 function ProfileTab({ userEmail, userData, onLogout }) {
-  const [key,     setKey]     = useState(getStoredApiKey);
-  const [visible, setVisible] = useState(false);
-  const [saved,   setSaved]   = useState(false);
-
-  function saveKey() {
-    storeApiKey(key.trim());
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  }
-
   const wordCount   = Object.keys(userData.words).length;
   const allTests    = Object.values(userData.tests);
   const passedCount = allTests.filter(t => t.passed).length;
@@ -752,54 +640,7 @@ function ProfileTab({ userEmail, userData, onLogout }) {
         </div>
       </div>
 
-      {/* API Key */}
-      <div style={{border: '2px solid #2c1e0a'}}>
-        <div className="px-4 py-1.5" style={{background: '#2c1e0a'}}>
-          <p className="text-xs font-bold tracking-widest"
-            style={{color: '#f0e8d5', textTransform: 'uppercase'}}>Anthropic API Key</p>
-        </div>
-        <div className="p-4">
-          <p className="text-xs ink-4 mb-3 leading-relaxed">
-            Required to retrieve daily vocabulary entries via Claude. Obtain at console.anthropic.com.
-            Stored locally in your browser &mdash; transmitted only to the Anthropic API.
-          </p>
-          <div className="relative mb-3">
-            <input
-              type={visible ? 'text' : 'password'}
-              value={key}
-              onChange={e => setKey(e.target.value)}
-              placeholder="sk-ant-api03-..."
-              className="w-full px-3 py-2 text-xs pr-16"
-              style={{
-                border: '2px solid #6b5540',
-                outline: 'none',
-                fontFamily: 'Courier New, Courier, monospace',
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => setVisible(v => !v)}
-              style={{
-                position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)',
-                background: 'transparent', border: 'none', cursor: 'pointer',
-                fontFamily: 'inherit', fontSize: '0.65rem', fontWeight: 'bold',
-                letterSpacing: '0.08em', textTransform: 'uppercase', color: '#6b5540',
-              }}
-            >
-              {visible ? 'hide' : 'show'}
-            </button>
-          </div>
-          <button
-            onClick={saveKey}
-            className="btn-ink w-full py-2 text-xs"
-            style={saved ? {background: '#2c6e49', borderColor: '#2c6e49'} : {}}
-          >
-            {saved ? 'Saved.' : 'Save API Key'}
-          </button>
-        </div>
-      </div>
-
-      {/* Sign out */}
+{/* Sign out */}
       <button onClick={onLogout} className="btn-outline w-full py-2.5 text-xs">
         Sign Out
       </button>
@@ -822,8 +663,7 @@ function App() {
     const u = getSession();
     return u ? loadUserData(u) : null;
   });
-  const [apiKey, setApiKeyState] = useState(getStoredApiKey);
-  const [tab,    setTab]         = useState('today');
+  const [tab, setTab] = useState('today');
 
   function setUserData(data) { setUserDataState(data); }
 
@@ -831,7 +671,6 @@ function App() {
     setSession(email);
     setCurrentUser(email);
     setUserDataState(loadUserData(email));
-    setApiKeyState(getStoredApiKey());
   }
 
   function onLogout() {
@@ -839,12 +678,6 @@ function App() {
     setCurrentUser(null);
     setUserDataState(null);
     setTab('today');
-  }
-
-  function handleTabChange(newTab) {
-    // Refresh apiKey from storage in case it was updated in Profile
-    if (newTab === 'today') setApiKeyState(getStoredApiKey());
-    setTab(newTab);
   }
 
   if (!currentUser) return <AuthScreen onLogin={onLogin} />;
@@ -871,12 +704,9 @@ function App() {
         <main className="flex-1 overflow-y-auto p-4 pb-24">
           {tab === 'today' && userData && (
             <TodayTab
-              key={apiKey}           // remount when apiKey changes so effect re-fires
               userData={userData}
               setUserData={setUserData}
               userEmail={currentUser}
-              apiKey={apiKey}
-              onApiKeySaved={k => setApiKeyState(k)}
             />
           )}
           {tab === 'review'  && userData && <ReviewTab  userData={userData} />}
@@ -897,7 +727,7 @@ function App() {
           {TABS.map((t, i) => (
             <button
               key={t.id}
-              onClick={() => handleTabChange(t.id)}
+              onClick={() => setTab(t.id)}
               className="flex-1 py-3 text-xs font-bold tracking-widest"
               style={{
                 background:   tab === t.id ? '#2c1e0a' : 'transparent',
